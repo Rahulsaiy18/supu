@@ -1,0 +1,1658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Let's Plan a Date</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+  
+  <!-- GSAP CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+  
+  <!-- Lucide Icons (via CDN) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            serif: ['"Playfair Display"', 'serif'],
+          },
+          animation: {
+            'blob-slow': 'blob 25s infinite alternate',
+            'blob-slower': 'blob 35s infinite alternate-reverse',
+          },
+          keyframes: {
+            blob: {
+              '0%': { transform: 'translate(0px, 0px) scale(1)' },
+              '33%': { transform: 'translate(40px, -60px) scale(1.15)' },
+              '66%': { transform: 'translate(-50px, 30px) scale(0.9)' },
+              '100%': { transform: 'translate(0px, 0px) scale(1)' },
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Plain CSS (not Tailwind) so Yes/No commit to their final size immediately on parse,
+       instead of flashing from browser-default button sizing while the Tailwind CDN's
+       JIT compiler is still scanning the DOM and injecting utility classes. */
+    .yes-btn, .no-btn {
+      flex: 1 1 0%;
+      padding: 0.875rem 1.5rem;
+      border-radius: 1rem;
+      font-size: 1rem;
+      line-height: 1.5rem;
+      box-sizing: border-box;
+    }
+
+    /* Gradient transition background */
+    body {
+      background: radial-gradient(circle at 50% 50%, var(--bg-1, #4c3028) 0%, var(--bg-2, #1e1630) 100%);
+      transition: background 0.8s ease-in-out;
+    }
+
+    /* Glassmorphism custom styles */
+    .glass-panel {
+      background: transparent;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    /* 3D tilt wrapper needs perspective for the card's rotateX/Y to read as depth */
+    #card-perspective {
+      perspective: 1200px;
+    }
+    
+    .glass-input {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    
+    .glass-input:focus {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(236, 72, 153, 0.4);
+      box-shadow: 0 0 15px rgba(236, 72, 153, 0.15);
+      outline: none;
+    }
+
+    .glass-card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .glass-card.active {
+      background: rgba(236, 72, 153, 0.08);
+      border-color: rgba(236, 72, 153, 0.45);
+      box-shadow: 0 0 20px rgba(236, 72, 153, 0.15);
+    }
+
+    /* Hide standard datepicker calendar icon */
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      background: transparent;
+      bottom: 0;
+      color: transparent;
+      cursor: pointer;
+      height: auto;
+      left: 0;
+      position: absolute;
+      right: 0;
+      top: 0;
+      width: auto;
+    }
+
+    /* Full-screen sky background, sits behind the radial body gradient/blobs */
+    #sky {
+      position: fixed;
+      inset: 0;
+      z-index: -5;
+      background: linear-gradient(to top, var(--sky-1, #cc6025) 0%, var(--sky-2, #691740) 45%, var(--sky-3, #1e1630) 100%);
+      transition: background 0.3s ease-out;
+    }
+
+    /* Layer 1 (Back): twinkling starfield canvas */
+    #star-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: -4;
+      pointer-events: none;
+    }
+
+    /* Drifting cloud layer, blended into the sky */
+    #clouds {
+      position: fixed;
+      inset: 0;
+      z-index: -3;
+      overflow: hidden;
+      pointer-events: none;
+      transition: opacity 1s ease-out;
+    }
+
+    .cloud {
+      position: absolute;
+      mix-blend-mode: overlay;
+      filter: blur(2px);
+      opacity: 0.85;
+      transition: filter 1.2s ease-out;
+    }
+
+    .cloud svg { width: 100%; height: 100%; display: block; }
+
+    /* Layer 3 (Fore): mouse-reactive bokeh orbs */
+    #bokeh-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+    }
+
+    /* Cinematic running-retriever background video: behind the glass card, above the sky/parallax layers */
+    #bg-dog-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    #bg-dog {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.55;
+      mix-blend-mode: luminosity;
+      transition: opacity 1s ease-out;
+    }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen flex items-center justify-center overflow-hidden relative font-sans">
+
+  <!-- Full-screen Sky Gradient -->
+  <div id="sky"></div>
+
+  <!-- Layer 1 (Back): Twinkling Starfield Canvas -->
+  <canvas id="star-canvas"></canvas>
+
+  <!-- Layer 2 (Mid): Floating Sunset Clouds -->
+  <div id="clouds">
+    <div class="cloud" id="cloud-1" style="top: 12%; left: -30%; width: 320px; height: 110px;">
+      <svg viewBox="0 0 200 80" fill="#ffffff"><path d="M40 60 Q20 60 20 42 Q20 26 38 26 Q42 10 62 10 Q84 10 90 28 Q108 24 116 40 Q132 38 132 54 Q132 64 120 64 L40 64 Z"/></svg>
+    </div>
+    <div class="cloud" id="cloud-2" style="top: 28%; left: -40%; width: 220px; height: 80px;">
+      <svg viewBox="0 0 200 80" fill="#ffffff"><path d="M40 60 Q20 60 20 42 Q20 26 38 26 Q42 10 62 10 Q84 10 90 28 Q108 24 116 40 Q132 38 132 54 Q132 64 120 64 L40 64 Z"/></svg>
+    </div>
+    <div class="cloud" id="cloud-3" style="top: 8%; left: -25%; width: 260px; height: 90px;">
+      <svg viewBox="0 0 200 80" fill="#ffffff"><path d="M40 60 Q20 60 20 42 Q20 26 38 26 Q42 10 62 10 Q84 10 90 28 Q108 24 116 40 Q132 38 132 54 Q132 64 120 64 L40 64 Z"/></svg>
+    </div>
+    <div class="cloud" id="cloud-4" style="top: 38%; left: -35%; width: 180px; height: 65px;">
+      <svg viewBox="0 0 200 80" fill="#ffffff"><path d="M40 60 Q20 60 20 42 Q20 26 38 26 Q42 10 62 10 Q84 10 90 28 Q108 24 116 40 Q132 38 132 54 Q132 64 120 64 L40 64 Z"/></svg>
+    </div>
+  </div>
+
+  <!-- Layer 3 (Fore): Mouse-Reactive Light Bokeh Orbs -->
+  <canvas id="bokeh-canvas"></canvas>
+
+  <!-- Cinematic Running Retriever: full-bleed background video, behind the glass card -->
+  <div id="bg-dog-wrap">
+    <video id="bg-dog" autoplay muted loop playsinline preload="auto" class="pointer-events-none">
+      <source src="running.mp4" type="video/mp4">
+    </video>
+  </div>
+
+  <!-- Rising Paper Lanterns (Screen 8 finale) -->
+  <div id="lantern-field" class="fixed inset-0 pointer-events-none overflow-hidden" style="z-index: -1;"></div>
+
+  <!-- Stardust Particle Canvas (Screen 8 finale) -->
+  <canvas id="stardust-canvas" class="fixed inset-0 pointer-events-none" style="z-index: 5;"></canvas>
+
+  <!-- Ambient background glow blobs -->
+  <div id="blob-1" class="absolute top-1/4 left-1/4 w-96 h-96 rounded-full blur-[110px] pointer-events-none animate-blob-slow transition-colors duration-1000"></div>
+  <div id="blob-2" class="absolute bottom-1/4 right-1/4 w-[450px] h-[450px] rounded-full blur-[130px] pointer-events-none animate-blob-slower transition-colors duration-1000"></div>
+  <div id="blob-3" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full blur-[100px] pointer-events-none transition-colors duration-1000"></div>
+
+  <!-- Wizard Main Container -->
+  <div id="card-perspective" class="relative w-full max-w-md mx-4 z-10">
+    <div class="glass-panel rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.45)] p-8 relative overflow-hidden min-h-[460px] flex flex-col justify-between">
+      
+      <!-- Top Decorative Accent -->
+      <div id="top-accent" class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-pink-500 via-violet-500 to-amber-400"></div>
+
+      <!-- Main Step Container -->
+      <div id="wizard-steps" class="relative flex-grow flex flex-col justify-center">
+
+        <!-- ================= SCREEN 1: INTRO ================= -->
+        <div id="step-1" class="w-full flex flex-col space-y-6">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-pink-500/10 text-pink-400 rounded-2xl mb-2">
+              <i data-lucide="heart" class="w-6 h-6 animate-pulse"></i>
+            </div>
+            <h1 class="text-3xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-pink-300 bg-clip-text text-transparent">
+              Tupu will you go on a date with me?
+            </h1>
+            <p class="text-slate-400 text-sm">Say yes to begin our little plan</p>
+          </div>
+
+          <!-- Screen 1 Action Buttons: this is the single shared Yes/No button pair's home slot.
+               It gets moved into each subsequent screen's data-btn-slot on transition, then back
+               here on reset, instead of having 5 separate hardcoded button pairs to keep in sync. -->
+          <div class="flex items-center gap-4 pt-4 relative" data-btn-slot>
+            <button
+              id="btn-yes"
+              class="yes-btn flex-1 bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-600 hover:to-violet-700 text-white font-semibold py-3.5 px-6 rounded-2xl shadow-lg shadow-pink-500/20 transition-colors duration-300 hover:scale-[1.02] active:scale-[0.98] focus:outline-none"
+            >
+              Yes!
+            </button>
+            <button
+              id="btn-no"
+              class="no-btn flex-1 bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-100 hover:text-white font-medium py-3.5 px-6 rounded-2xl shadow-lg shadow-black/40 transition-colors duration-300 focus:outline-none"
+            >
+              No
+            </button>
+          </div>
+        </div>
+
+        <!-- ================= SCREEN 2: PLEADING 1 ================= -->
+        <div id="step-2" class="w-full hidden flex flex-col space-y-6 opacity-0">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-indigo-500/10 text-indigo-400 rounded-2xl mb-2">
+              <i data-lucide="frown" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-3xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-indigo-300 bg-clip-text text-transparent">
+              tupu yes nokku
+            </h1>
+            <p class="text-slate-400 text-sm">Think about how fun it would be!</p>
+          </div>
+
+          <!-- Action Buttons (the single shared Yes/No button pair gets moved in here) -->
+          <div class="flex items-center gap-4 pt-4 relative" data-btn-slot></div>
+        </div>
+
+        <!-- ================= SCREEN 3: PLEADING 2 ================= -->
+        <div id="step-3" class="w-full hidden flex flex-col space-y-6 opacity-0">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-red-500/10 text-red-400 rounded-2xl mb-2">
+              <i data-lucide="heart-off" class="w-6 h-6 animate-bounce"></i>
+            </div>
+            <h1 class="text-3xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-red-300 bg-clip-text text-transparent">
+              YES nokka mante NO nokku tavante, pichi dana!
+            </h1>
+            <p class="text-slate-400 text-sm">Don't break my tiny heart...</p>
+          </div>
+
+          <!-- Action Buttons (the single shared Yes/No button pair gets moved in here) -->
+          <div class="flex items-center gap-4 pt-4 relative" data-btn-slot></div>
+        </div>
+
+        <!-- ================= SCREEN 4: PLEADING 3 ================= -->
+        <div id="step-4" class="w-full hidden flex flex-col space-y-6 opacity-0">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-amber-500/10 text-amber-400 rounded-2xl mb-2">
+              <i data-lucide="cookie" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-amber-300 bg-clip-text text-transparent">
+              sare niku Ice cream konista! 🍧
+            </h1>
+            <p class="text-slate-400 text-sm">Free coffee/treats included!</p>
+          </div>
+
+          <!-- Action Buttons (the single shared Yes/No button pair gets moved in here) -->
+          <div class="flex items-center gap-4 pt-4 relative" data-btn-slot></div>
+        </div>
+
+        <!-- ================= SCREEN 5: PLEADING 4 ================= -->
+        <div id="step-5" class="w-full hidden flex flex-col space-y-6 opacity-0">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-purple-500/10 text-purple-400 rounded-2xl mb-2">
+              <i data-lucide="smile" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-purple-300 bg-clip-text text-transparent">
+              last chance niku, kidnap chesesta ninu, YES nokakapote? 🧸
+            </h1>
+            <p class="text-slate-400 text-sm">There's no going back...</p>
+          </div>
+
+          <!-- Action Buttons (the single shared Yes/No button pair gets moved in here) -->
+          <div class="flex items-center gap-4 pt-4 relative" data-btn-slot></div>
+        </div>
+
+        <!-- ================= SCREEN 6: DATE SELECT ================= -->
+        <div id="step-6" class="w-full hidden flex flex-col space-y-6 opacity-0">
+          <div class="text-center space-y-2">
+            <div class="inline-flex p-3 bg-amber-500/10 text-amber-400 rounded-2xl mb-2">
+              <i data-lucide="sparkles" class="w-6 h-6 animate-pulse"></i>
+            </div>
+            <h2 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-amber-200 bg-clip-text text-transparent">
+              Yay! Please pick a special date to get started
+            </h2>
+            <p class="text-slate-400 text-sm">Choose a day that works for you</p>
+          </div>
+
+          <!-- Date Picker Form Field -->
+          <div class="relative">
+            <label for="date-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 px-1">Select Date</label>
+            <div class="relative">
+              <i data-lucide="calendar" class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-pink-400 pointer-events-none z-10"></i>
+              <input 
+                type="date" 
+                id="date-input" 
+                class="glass-input w-full pl-12 pr-4 py-3.5 rounded-2xl text-slate-200 cursor-pointer font-medium text-sm block relative appearance-none"
+                required
+              >
+            </div>
+          </div>
+
+          <!-- Screen 6 Action Buttons -->
+          <div class="flex items-center gap-4 pt-2 relative">
+            <button 
+              id="btn-yes-6" 
+              class="flex-1 bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-600 hover:to-violet-700 text-white font-semibold py-3.5 px-6 rounded-2xl shadow-lg transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] focus:outline-none"
+            >
+              Continue
+            </button>
+          </div>
+        </div>
+
+        <!-- ================= SCREEN 7: PLACE SELECT ================= -->
+        <div id="step-7" class="w-full hidden flex flex-col space-y-5 opacity-0">
+          <div class="text-center space-y-1">
+            <h2 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white to-violet-300 bg-clip-text text-transparent">
+              Where should we go?
+            </h2>
+            <p class="text-slate-400 text-xs">Choose the vibe of the date</p>
+          </div>
+
+          <!-- Option Cards -->
+          <div class="space-y-3">
+            <!-- Regular Card -->
+            <div id="card-regular" class="glass-card p-4 rounded-2xl cursor-pointer flex items-center gap-4 select-none active">
+              <div class="p-2.5 bg-slate-800/80 rounded-xl text-slate-300 card-icon">
+                <i data-lucide="coffee" class="w-5 h-5"></i>
+              </div>
+              <div class="flex-grow">
+                <h3 class="font-semibold text-sm text-slate-100">Classic Vibe</h3>
+                <p class="text-xs text-slate-400">Coffee, dinner, or a movie</p>
+              </div>
+              <div class="w-5 h-5 rounded-full border border-slate-600 flex items-center justify-center radio-dot transition-all duration-300">
+                <div class="w-2.5 h-2.5 rounded-full bg-pink-500 opacity-0 transition-all duration-300"></div>
+              </div>
+            </div>
+
+            <!-- Surprise Card -->
+            <div id="card-surprise" class="glass-card p-4 rounded-2xl cursor-pointer flex items-center gap-4 select-none">
+              <div class="p-2.5 bg-slate-800/80 rounded-xl text-slate-300 card-icon">
+                <i data-lucide="gift" class="w-5 h-5"></i>
+              </div>
+              <div class="flex-grow">
+                <h3 class="font-semibold text-sm text-slate-100">Surprise Me</h3>
+                <p class="text-xs text-slate-400">Let the mystery decide</p>
+              </div>
+              <div class="w-5 h-5 rounded-full border border-slate-600 flex items-center justify-center radio-dot transition-all duration-300">
+                <div class="w-2.5 h-2.5 rounded-full bg-pink-500 opacity-0 transition-all duration-300"></div>
+              </div>
+            </div>
+
+            <!-- Custom Card -->
+            <div id="card-custom" class="glass-card p-4 rounded-2xl cursor-pointer flex flex-col gap-3 select-none">
+              <div class="flex items-center gap-4">
+                <div class="p-2.5 bg-slate-800/80 rounded-xl text-slate-300 card-icon">
+                  <i data-lucide="map-pin" class="w-5 h-5"></i>
+                </div>
+                <div class="flex-grow">
+                  <h3 class="font-semibold text-sm text-slate-100">Custom Spot</h3>
+                  <p class="text-xs text-slate-400">Suggest a location</p>
+                </div>
+                <div class="w-5 h-5 rounded-full border border-slate-600 flex items-center justify-center radio-dot transition-all duration-300">
+                  <div class="w-2.5 h-2.5 rounded-full bg-pink-500 opacity-0 transition-all duration-300"></div>
+                </div>
+              </div>
+              
+              <!-- Custom Spot Input (Slides open when custom card selected) -->
+              <div id="custom-input-container" class="hidden overflow-hidden pl-14 pr-1">
+                <input 
+                  type="text" 
+                  id="custom-place-input" 
+                  placeholder="Where do you want to go?" 
+                  class="glass-input w-full px-4 py-2 rounded-xl text-xs text-slate-200"
+                >
+              </div>
+            </div>
+          </div>
+
+          <!-- Screen 7 Action Buttons -->
+          <div class="flex items-center gap-4 pt-1 relative">
+            <button 
+              id="btn-next-7" 
+              class="flex-1 bg-gradient-to-r from-violet-500 to-pink-500 hover:from-violet-600 hover:to-pink-600 text-white font-semibold py-3 px-6 rounded-2xl shadow-lg transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] focus:outline-none"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+
+        <!-- ================= SCREEN 8: SUCCESS ================= -->
+        <div id="step-8" class="w-full hidden flex flex-col items-center justify-center text-center space-y-6 opacity-0">
+          
+          <!-- Grand Finale SVG Animation Container -->
+          <div class="relative w-48 h-48 flex items-center justify-center">
+            
+            <!-- Rotating Background Sparkle Effects -->
+            <div id="finale-rays" class="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(236,72,153,0.15)_0%,transparent_70%)] rounded-full scale-150"></div>
+            
+            <!-- Main Heart SVG -->
+            <svg id="main-heart" class="w-24 h-24 text-pink-500 drop-shadow-[0_0_20px_rgba(236,72,153,0.5)] z-10" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            </svg>
+
+            <!-- Floating Hearts & Confetti Container -->
+            <div id="confetti-container" class="absolute inset-0 overflow-visible pointer-events-none"></div>
+          </div>
+
+          <div class="space-y-2">
+            <h2 class="text-4xl font-serif italic font-bold tracking-tight bg-gradient-to-r from-pink-300 via-rose-100 to-amber-200 bg-clip-text text-transparent">
+              It's a Date!
+            </h2>
+            <p id="summary-text" class="text-slate-300 text-sm max-w-xs mx-auto leading-relaxed">
+              We're going on <span id="summary-date" class="font-bold text-pink-400"></span>
+            </p>
+            <p id="summary-location" class="text-slate-400 text-xs italic"></p>
+          </div>
+
+          <!-- Reset Button -->
+          <button 
+            id="btn-reset" 
+            class="mt-4 px-6 py-2 border border-pink-500/30 hover:border-pink-500/60 bg-pink-500/5 hover:bg-pink-500/10 text-pink-300 text-xs font-semibold tracking-wider uppercase rounded-full transition-all duration-300 focus:outline-none"
+          >
+            Plan Another
+          </button>
+        </div>
+
+      </div>
+
+      <!-- Step Indicator Dots -->
+      <div id="indicators" class="flex justify-center items-center gap-1.5 mt-4 pt-4 border-t border-white/5">
+        <div id="dot-1" class="w-2.5 h-1 bg-pink-500 rounded-full transition-all duration-300"></div>
+        <div id="dot-2" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-3" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-4" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-5" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-6" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-7" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+        <div id="dot-8" class="w-1.5 h-1 bg-slate-600 rounded-full transition-all duration-300"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // Initialize Lucide Icons
+    lucide.createIcons();
+
+    // Application State Variables
+    let selectedDate = '';
+    let selectedPlaceType = 'Regular'; // Default selection
+    let customPlace = '';
+    let currentStep = 1;
+
+    // DOM Elements
+    const step1 = document.getElementById('step-1');
+    const step2 = document.getElementById('step-2');
+    const step3 = document.getElementById('step-3');
+    const step4 = document.getElementById('step-4');
+    const step5 = document.getElementById('step-5');
+    const step6 = document.getElementById('step-6');
+    const step7 = document.getElementById('step-7');
+    const step8 = document.getElementById('step-8');
+    
+    const dateInput = document.getElementById('date-input');
+    const customInputContainer = document.getElementById('custom-input-container');
+    const customPlaceInput = document.getElementById('custom-place-input');
+
+    // --- Cinematic background video + interactive audio controllers ---
+    const bgDogVideo = document.getElementById('bg-dog');
+
+    // happy-pant.mp3 isn't bundled yet; guarded so a missing file never throws/blocks the Yes flow
+    const happySound = new Audio('happy-pant.mp3');
+    happySound.volume = 0.7;
+    happySound.addEventListener('error', () => { happySound.muted = true; }, { once: true });
+
+    function playAudioSafely(audioEl) {
+      audioEl.currentTime = 0;
+      const playPromise = audioEl.play();
+      if (playPromise && playPromise.catch) {
+        playPromise.catch(() => {}); // autoplay-policy rejections are expected pre-interaction
+      }
+    }
+
+    // "Confused Bark": a momentary speed-up of the background video (no audio, no card shake)
+    let barkVideoTween = null;
+    function playBarkSequence() {
+      if (barkVideoTween) barkVideoTween.kill();
+      bgDogVideo.playbackRate = 1.5;
+      gsap.to(bgDogVideo, { scale: 1.06, duration: 0.15, ease: 'power2.out' });
+      barkVideoTween = gsap.delayedCall(1, () => {
+        bgDogVideo.playbackRate = 1;
+        gsap.to(bgDogVideo, { scale: 1, duration: 0.5, ease: 'power2.out' });
+      });
+    }
+
+    // "Ultimate Joy": play the happy track, let the retriever video burst into the finale
+    function playJoySequence() {
+      playAudioSafely(happySound);
+
+      if (barkVideoTween) { barkVideoTween.kill(); barkVideoTween = null; }
+      bgDogVideo.playbackRate = 1;
+
+      gsap.to(bgDogVideo, {
+        scale: 1.18,
+        opacity: 0,
+        duration: 1.6,
+        ease: 'power2.inOut'
+      });
+    }
+
+    const dots = [
+      document.getElementById('dot-1'),
+      document.getElementById('dot-2'),
+      document.getElementById('dot-3'),
+      document.getElementById('dot-4'),
+      document.getElementById('dot-5'),
+      document.getElementById('dot-6'),
+      document.getElementById('dot-7'),
+      document.getElementById('dot-8')
+    ];
+
+    // Set minimum date to today
+    const today = new Date().toISOString().split('T')[0];
+    dateInput.min = today;
+
+    // Card selection logic
+    const cards = {
+      'Regular': document.getElementById('card-regular'),
+      'Surprise': document.getElementById('card-surprise'),
+      'Custom': document.getElementById('card-custom')
+    };
+
+    function selectCard(type) {
+      selectedPlaceType = type;
+      Object.keys(cards).forEach(key => {
+        const card = cards[key];
+        const dot = card.querySelector('.radio-dot div');
+        const icon = card.querySelector('.card-icon');
+        
+        if (key === type) {
+          card.classList.add('active');
+          gsap.to(dot, { opacity: 1, scale: 1, duration: 0.2 });
+          gsap.to(icon, { scale: 1.1, color: '#f472b6', duration: 0.2 });
+        } else {
+          card.classList.remove('active');
+          gsap.to(dot, { opacity: 0, scale: 0.5, duration: 0.2 });
+          gsap.to(icon, { scale: 1.0, color: '#cbd5e1', duration: 0.2 });
+        }
+      });
+
+      // Expand/Collapse Custom Place Input
+      if (type === 'Custom') {
+        customInputContainer.classList.remove('hidden');
+        gsap.fromTo(customInputContainer, 
+          { height: 0, opacity: 0 }, 
+          { height: 'auto', opacity: 1, duration: 0.3, ease: 'power2.out' }
+        );
+        customPlaceInput.focus();
+      } else {
+        gsap.to(customInputContainer, {
+          height: 0, 
+          opacity: 0, 
+          duration: 0.2, 
+          ease: 'power2.in',
+          onComplete: () => customInputContainer.classList.add('hidden')
+        });
+      }
+    }
+
+    // Attach click events to cards
+    Object.keys(cards).forEach(type => {
+      cards[type].addEventListener('click', () => selectCard(type));
+    });
+
+    // Initialize with default selected card
+    selectCard('Regular');
+
+    // =====================================================================
+    // CINEMATIC PARALLAX WORLD: Layer 1 (Starfield) + Layer 3 (Bokeh)
+    // Both canvases share a single requestAnimationFrame driver for
+    // performance; the loop pauses entirely when the tab is hidden.
+    // =====================================================================
+
+    const starCanvas = document.getElementById('star-canvas');
+    const starCtx = starCanvas.getContext('2d');
+    const bokehCanvas = document.getElementById('bokeh-canvas');
+    const bokehCtx = bokehCanvas.getContext('2d');
+
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function resizeParallaxCanvases() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      [starCanvas, bokehCanvas].forEach(c => {
+        c.width = window.innerWidth * dpr;
+        c.height = window.innerHeight * dpr;
+        c.style.width = window.innerWidth + 'px';
+        c.style.height = window.innerHeight + 'px';
+      });
+    }
+    window.addEventListener('resize', resizeParallaxCanvases);
+
+    // --- Environment mood state: 'moody' (cool blues/purples) or 'golden' (warm gold/pink) ---
+    let environmentMood = 'moody';
+
+    const moodPalettes = {
+      moody: {
+        starColor: [199, 210, 254],   // cool periwinkle starlight
+        starDensityFactor: 1,
+        bokehColors: [
+          [99, 102, 241],   // indigo
+          [168, 85, 247],   // violet
+          [59, 130, 246]    // blue
+        ],
+        bokehOpacity: 0.20
+      },
+      golden: {
+        starColor: [255, 226, 170],   // warm starlight
+        starDensityFactor: 0.6,
+        bokehColors: [
+          [245, 158, 11],   // gold
+          [236, 72, 153],   // pink
+          [251, 191, 36]    // amber
+        ],
+        bokehOpacity: 0.32
+      }
+    };
+
+    // Current interpolated palette (smoothly blended toward target on mood change)
+    let currentPalette = JSON.parse(JSON.stringify(moodPalettes.moody));
+    let targetPalette = moodPalettes.moody;
+
+    function setEnvironmentMood(mood) {
+      if (!mood || mood === environmentMood) return;
+      environmentMood = mood;
+      targetPalette = moodPalettes[mood];
+
+      // Golden Hour: clouds become warmer and more prominent; moody: cooler, hazier
+      gsap.to('.cloud', {
+        opacity: mood === 'golden' ? 0.9 : 0.55,
+        filter: mood === 'golden' ? 'blur(1.5px) saturate(1.3)' : 'blur(2px) saturate(0.9)',
+        duration: 1.4,
+        ease: 'power2.out'
+      });
+    }
+
+    // Smoothly blend currentPalette toward targetPalette every frame (cheap lerp, no GC churn)
+    function blendPalette() {
+      const lerp = (a, b, t) => a + (b - a) * t;
+      currentPalette.starColor = currentPalette.starColor.map((c, i) => lerp(c, targetPalette.starColor[i], 0.04));
+      currentPalette.bokehColors = currentPalette.bokehColors.map((col, i) =>
+        col.map((c, ch) => lerp(c, targetPalette.bokehColors[i][ch], 0.04))
+      );
+      currentPalette.bokehOpacity = lerp(currentPalette.bokehOpacity, targetPalette.bokehOpacity, 0.04);
+      currentPalette.starDensityFactor = lerp(currentPalette.starDensityFactor, targetPalette.starDensityFactor, 0.04);
+    }
+
+    // --- Layer 1: Twinkling Starfield ---
+    let stars = [];
+
+    function buildStars() {
+      const count = Math.floor((window.innerWidth * window.innerHeight) / 6000);
+      stars = Array.from({ length: count }, () => ({
+        x: Math.random(),
+        y: Math.random() * 0.75, // keep stars in the upper sky
+        r: Math.random() * 1.4 + 0.4,
+        phase: Math.random() * Math.PI * 2,
+        speed: Math.random() * 0.015 + 0.006
+      }));
+    }
+
+    function drawStars(time) {
+      starCtx.clearRect(0, 0, starCanvas.width, starCanvas.height);
+      const [r, g, b] = currentPalette.starColor;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      stars.forEach(s => {
+        const twinkle = (Math.sin(time * s.speed + s.phase) + 1) / 2;
+        const alpha = (0.25 + twinkle * 0.65) * currentPalette.starDensityFactor;
+        if (alpha <= 0.01) return;
+        starCtx.beginPath();
+        starCtx.fillStyle = `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${alpha})`;
+        starCtx.arc(s.x * w * dpr, s.y * h * dpr, s.r * dpr, 0, Math.PI * 2);
+        starCtx.fill();
+      });
+    }
+
+    // --- Layer 3: Mouse-Reactive Bokeh Orbs ---
+    let bokehOrbs = [];
+    let mouseX = 0.5, mouseY = 0.5; // normalized 0-1
+    let smoothMouseX = 0.5, smoothMouseY = 0.5;
+
+    function buildBokeh() {
+      const count = 9;
+      bokehOrbs = Array.from({ length: count }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: Math.random() * 70 + 40,
+        baseX: 0,
+        baseY: 0,
+        driftSpeed: Math.random() * 0.00018 + 0.00006,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftRadius: Math.random() * 0.04 + 0.02,
+        parallax: Math.random() * 0.5 + 0.2, // how strongly this orb reacts to mouse
+        colorIdx: Math.floor(Math.random() * 3)
+      }));
+    }
+
+    document.addEventListener('mousemove', (e) => {
+      mouseX = e.clientX / window.innerWidth;
+      mouseY = e.clientY / window.innerHeight;
+    });
+
+    function drawBokeh(time) {
+      bokehCtx.clearRect(0, 0, bokehCanvas.width, bokehCanvas.height);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      // Ease the mouse position so orbs glide rather than snap
+      smoothMouseX += (mouseX - smoothMouseX) * 0.04;
+      smoothMouseY += (mouseY - smoothMouseY) * 0.04;
+      const offsetX = (smoothMouseX - 0.5);
+      const offsetY = (smoothMouseY - 0.5);
+
+      bokehOrbs.forEach(o => {
+        const driftX = Math.cos(time * o.driftSpeed + o.driftPhase) * o.driftRadius;
+        const driftY = Math.sin(time * o.driftSpeed * 0.8 + o.driftPhase) * o.driftRadius;
+
+        const px = (o.x + driftX - offsetX * o.parallax * 0.15) * w * dpr;
+        const py = (o.y + driftY - offsetY * o.parallax * 0.15) * h * dpr;
+
+        const [r, g, b] = currentPalette.bokehColors[o.colorIdx];
+        const gradient = bokehCtx.createRadialGradient(px, py, 0, px, py, o.r * dpr);
+        gradient.addColorStop(0, `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${currentPalette.bokehOpacity})`);
+        gradient.addColorStop(1, `rgba(${r | 0}, ${g | 0}, ${b | 0}, 0)`);
+
+        bokehCtx.beginPath();
+        bokehCtx.fillStyle = gradient;
+        bokehCtx.arc(px, py, o.r * dpr, 0, Math.PI * 2);
+        bokehCtx.fill();
+      });
+    }
+
+    // --- Shared rAF driver (single loop keeps both layers at a steady 60fps) ---
+    let parallaxRAF = null;
+
+    function parallaxLoop(time) {
+      blendPalette();
+      drawStars(time * 0.001 * 60); // keep twinkle speed consistent regardless of refresh rate
+      drawBokeh(time);
+      parallaxRAF = requestAnimationFrame(parallaxLoop);
+    }
+
+    function startParallaxLoop() {
+      if (parallaxRAF) return;
+      parallaxRAF = requestAnimationFrame(parallaxLoop);
+    }
+
+    function stopParallaxLoop() {
+      if (parallaxRAF) {
+        cancelAnimationFrame(parallaxRAF);
+        parallaxRAF = null;
+      }
+    }
+
+    // Pause the whole parallax world when the tab is backgrounded
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopParallaxLoop();
+      } else {
+        startParallaxLoop();
+      }
+    });
+
+    resizeParallaxCanvases();
+    buildStars();
+    buildBokeh();
+    startParallaxLoop();
+
+    // Progressive background configurations
+    // mood: 'moody' (cool blues/purples, screens 1-5) vs 'golden' (warm gold/pink, post-Yes)
+    const bgStates = {
+      1: {
+        body1: '#4c3028', // Dusty amber/peach
+        body2: '#1e1630', // Soft lavender
+        blob1: 'rgba(251, 191, 36, 0.15)',
+        blob2: 'rgba(236, 72, 153, 0.15)',
+        blob3: 'rgba(168, 85, 247, 0.12)',
+        sky1: '#cc8a4d', sky2: '#7a3a63', sky3: '#241a3d', // dusty amber dusk -> soft lavender
+        mood: 'moody'
+      },
+      2: {
+        body1: '#341e3d', // Twilight violet
+        body2: '#141026',
+        blob1: 'rgba(99, 102, 241, 0.15)',
+        blob2: 'rgba(168, 85, 247, 0.14)',
+        blob3: 'rgba(236, 72, 153, 0.08)',
+        sky1: '#a9663f', sky2: '#5e2f5e', sky3: '#1c1530',
+        mood: 'moody'
+      },
+      3: {
+        body1: '#251230', // Sad dark violet
+        body2: '#0e0a1b',
+        blob1: 'rgba(147, 51, 234, 0.12)',
+        blob2: 'rgba(236, 72, 153, 0.06)',
+        blob3: 'rgba(59, 130, 246, 0.08)',
+        sky1: '#7a4a3c', sky2: '#46254f', sky3: '#160f26',
+        mood: 'moody'
+      },
+      4: {
+        body1: '#160b24', // Deeper pleading dark indigo
+        body2: '#090614',
+        blob1: 'rgba(79, 70, 229, 0.1)',
+        blob2: 'rgba(124, 58, 237, 0.1)',
+        blob3: 'rgba(236, 72, 153, 0.04)',
+        sky1: '#4e3343', sky2: '#321c46', sky3: '#0f0a1d',
+        mood: 'moody'
+      },
+      5: {
+        body1: '#0d0617', // Gloomy dark charcoal-purple
+        body2: '#05020a',
+        blob1: 'rgba(88, 28, 135, 0.08)',
+        blob2: 'rgba(15, 23, 42, 0.4)',
+        blob3: 'rgba(236, 72, 153, 0.02)',
+        sky1: '#2c1f3a', sky2: '#1f1238', sky3: '#070512', // amber fully receded, heavy royal violet
+        mood: 'moody'
+      },
+      6: {
+        body1: '#691740', // Warm sunset magenta
+        body2: '#cc6025', // Gold / Amber sunset base
+        blob1: 'rgba(245, 158, 11, 0.25)', // Sunset Gold
+        blob2: 'rgba(236, 72, 153, 0.25)',  // Warm Magenta
+        blob3: 'rgba(168, 85, 247, 0.2)',
+        sky1: '#e8923d', sky2: '#a82e63', sky3: '#33124f', // celebratory sunset burst
+        mood: 'golden'
+      },
+      7: {
+        body1: '#4d0c4d', // Vibrant magenta-purple
+        body2: '#160524',
+        blob1: 'rgba(236, 72, 153, 0.3)',
+        blob2: 'rgba(139, 92, 246, 0.25)',
+        blob3: 'rgba(251, 146, 60, 0.2)',
+        sky1: '#d97a3f', sky2: '#8a1f6e', sky3: '#220a3a',
+        mood: 'golden'
+      },
+      8: {
+        body1: '#090314', // Deep midnight
+        body2: '#030107',
+        blob1: 'rgba(168, 85, 247, 0.15)',
+        blob2: 'rgba(236, 72, 153, 0.12)',
+        blob3: 'rgba(59, 130, 246, 0.1)',
+        sky1: '#241640', sky2: '#160a30', sky3: '#02010a', // magical midnight purple/indigo
+        mood: 'golden'
+      }
+    };
+
+    function updateBackground(step) {
+      const state = bgStates[step];
+      if (!state) return;
+
+      gsap.to('body', {
+        '--bg-1': state.body1,
+        '--bg-2': state.body2,
+        duration: 0.8,
+        ease: 'power2.out'
+      });
+
+      gsap.to('#sky', {
+        '--sky-1': state.sky1,
+        '--sky-2': state.sky2,
+        '--sky-3': state.sky3,
+        duration: 1.2,
+        ease: 'power2.out'
+      });
+
+      gsap.to('#blob-1', { backgroundColor: state.blob1, duration: 1.0 });
+      gsap.to('#blob-2', { backgroundColor: state.blob2, duration: 1.0 });
+      gsap.to('#blob-3', { backgroundColor: state.blob3, duration: 1.0 });
+
+      setEnvironmentMood(state.mood);
+
+      const topAccent = document.getElementById('top-accent');
+      if (step <= 5) {
+        gsap.to(topAccent, { opacity: 1 - (step - 1) * 0.15, duration: 0.8 });
+      } else {
+        gsap.to(topAccent, { opacity: 1, backgroundImage: 'linear-gradient(to right, #ec4899, #8b5cf6, #f59e0b)', duration: 0.8 });
+      }
+    }
+
+    // Set Screen 1 background state
+    updateBackground(1);
+
+    // --- DRIFTING PARALLAX CLOUDS ---
+    const cloudConfigs = [
+      { id: 'cloud-1', duration: 70, delay: 0 },
+      { id: 'cloud-2', duration: 95, delay: 8 },
+      { id: 'cloud-3', duration: 55, delay: 20 },
+      { id: 'cloud-4', duration: 110, delay: 4 }
+    ];
+
+    cloudConfigs.forEach(cfg => {
+      const el = document.getElementById(cfg.id);
+      gsap.to(el, {
+        x: () => window.innerWidth + el.offsetWidth + 200,
+        duration: cfg.duration,
+        delay: cfg.delay,
+        repeat: -1,
+        ease: 'none',
+        onRepeat: () => gsap.set(el, { x: 0 })
+      });
+    });
+
+    // Retriever mascot SVG has been removed from the card; these stay as no-ops
+    // so the existing "No"-hover and "Yes"-click call sites don't need rewiring.
+    function setPupSad(isSad) {}
+    function playPupHappy(onDone) { if (onDone) onDone(); }
+
+    // --- 3D TILT: GLASS CARD TACTILE FEEL ---
+    const cardPerspective = document.getElementById('card-perspective');
+    const glassPanel = document.querySelector('.glass-panel');
+    const CARD_TILT_MAX = 5; // degrees, +/- on each axis
+
+    cardPerspective.addEventListener('mousemove', (e) => {
+      const rect = cardPerspective.getBoundingClientRect();
+      const px = (e.clientX - rect.left) / rect.width;  // 0 (left) .. 1 (right)
+      const py = (e.clientY - rect.top) / rect.height;  // 0 (top) .. 1 (bottom)
+
+      // Horizontal mouse position drives Y-axis rotation, vertical drives X-axis (inverted so the
+      // top of the card tilts away from the cursor like a real tilted surface).
+      const rotateY = (px - 0.5) * 2 * CARD_TILT_MAX;
+      const rotateX = (0.5 - py) * 2 * CARD_TILT_MAX;
+
+      gsap.to(glassPanel, {
+        rotateX,
+        rotateY,
+        transformPerspective: 1200,
+        duration: 0.4,
+        ease: 'power2.out'
+      });
+    });
+
+    cardPerspective.addEventListener('mouseleave', () => {
+      gsap.to(glassPanel, { rotateX: 0, rotateY: 0, duration: 0.6, ease: 'power3.out' });
+    });
+
+    // =====================================================================
+    // YES / NO BUTTONS
+    // ---------------------------------------------------------------------
+    // One #btn-yes and one #btn-no, moved into the active screen's
+    // [data-btn-slot] on each transition. The No button flees the cursor
+    // (invisible-circle trigger); it gets 30% faster + jumps 30% farther on
+    // every screen. On the final screen, catching/clicking it cycles a taunt
+    // and after 10 clicks it vanishes and the Yes button sticks to the cursor.
+    // =====================================================================
+    const btnYes = document.getElementById('btn-yes');
+    const btnNo = document.getElementById('btn-no');
+
+    function moveButtonsToStep(stepIndex) {
+      // The shared Yes/No pair only belongs to the pleading screens (1-5). For any other step
+      // (date picker onward) there's no slot, so park them back in step 1's slot and hide them
+      // so a button can never be left orphaned/stretched in <body> after a transition.
+      const stepDiv = document.getElementById(`step-${stepIndex}`);
+      const slot = stepDiv ? stepDiv.querySelector('[data-btn-slot]') : null;
+
+      if (slot) {
+        slot.appendChild(btnYes);
+        slot.appendChild(btnNo);
+        btnYes.classList.remove('hidden');
+        gsap.set(btnYes, { opacity: 1, scale: 1 });
+        // btnNo visibility is governed by the dodge/retire logic, leave it as-is here
+      } else {
+        const homeSlot = document.getElementById('step-1').querySelector('[data-btn-slot]');
+        if (homeSlot) {
+          homeSlot.appendChild(btnYes);
+          homeSlot.appendChild(btnNo);
+        }
+        btnYes.classList.add('hidden');
+        btnNo.classList.add('hidden');
+      }
+    }
+
+    // --- Dodge tuning. Screen 1 = no dodge (normal button). Screen 2 = very gentle (small
+    //     trigger circle, tiny slow nudge) so it's easy to catch. Screens 3-5 ramp up the
+    //     difficulty 30% each (bigger circle, farther + faster jump). ---
+    const BASE_TRIGGER_RADIUS = 90;   // invisible circle radius (px), at screen 3
+    const BASE_JUMP_DISTANCE = 130;   // how far it leaps away (px), at screen 3
+    const BASE_DODGE_DURATION = 0.55; // dodge tween seconds, at screen 3
+    const SPEED_STEP = 1.3;           // +30% per screen beyond screen 3
+
+    // Screen 2's own gentle settings (independent of the screen-3+ ramp)
+    const S2_TRIGGER_RADIUS = 45;     // small circle -> only reacts when cursor is very close
+    const S2_JUMP_DISTANCE = 55;      // small nudge -> stays nearby, easy to follow and click
+    const S2_DODGE_DURATION = 1.4;    // very slow glide -> easy to catch up to
+
+    // Screen 3: move speed reduced 50% (duration doubled) vs the base, without affecting 4-5
+    const S3_DODGE_DURATION = BASE_DODGE_DURATION * 2;
+
+    // Per-screen "speed reduction after 5s of first dodge". Stored as a duration MULTIPLIER
+    // (larger duration = slower move). A 70% speed cut => 1/0.3; an 80% cut => 1/0.2.
+    const SLOWDOWN_AFTER_5S = { 3: 1 / 0.30, 4: 1 / 0.30, 5: 1 / 0.20 };
+    // After 10s, cut speed by a further amount (stacks on top of the 5s slowdown):
+    // screen 4 => a further 80%; screen 5 => a further 80%.
+    const SLOWDOWN_AFTER_10S = { 4: 1 / 0.20, 5: 1 / 0.20 };
+    let noSlowMultiplier = 1;     // current extra slowdown applied to dodge duration
+    let noFirstDodgeTime = 0;     // timestamp of first dodge on the current screen (0 = none yet)
+    let noSlowTimer = null;       // setTimeout handle for the 5s slowdown
+    let noSlowTimer2 = null;      // setTimeout handle for the screen-4 10s extra slowdown
+    let noFrozen = false;         // screen 5: true after first click -> stops dodging entirely
+
+    function dodgeSpeedFactor() {
+      // screen 3 -> 1.3^0 (base), screen 4 -> 1.3^1, screen 5 -> 1.3^2
+      return Math.pow(SPEED_STEP, Math.max(0, currentStep - 3));
+    }
+
+    // Reset the per-screen slowdown state (called on every transition + reset)
+    function resetNoSlowdown() {
+      if (noSlowTimer) { clearTimeout(noSlowTimer); noSlowTimer = null; }
+      if (noSlowTimer2) { clearTimeout(noSlowTimer2); noSlowTimer2 = null; }
+      noSlowMultiplier = 1;
+      noFirstDodgeTime = 0;
+      noFrozen = false;
+    }
+
+    // On the first dodge of a screen with a timed slowdown, arm its timer(s).
+    function armSlowdownTimerIfNeeded() {
+      if (noFirstDodgeTime !== 0) return;            // already armed this screen
+      noFirstDodgeTime = performance.now();
+      const mult = SLOWDOWN_AFTER_5S[currentStep];
+      if (mult) noSlowTimer = setTimeout(() => { noSlowMultiplier = mult; }, 5000);
+      // Stacking 10s slowdown (screen 4): multiply the current multiplier by the extra factor
+      const mult10 = SLOWDOWN_AFTER_10S[currentStep];
+      if (mult10) noSlowTimer2 = setTimeout(() => { noSlowMultiplier *= mult10; }, 10000);
+    }
+
+    // Re-parent the No button to <body> with fixed positioning so it can roam the whole
+    // window (escaping the card's overflow-hidden). Pinned at its current spot first so
+    // it doesn't jump. Restored to its screen slot via returnNoToSlot().
+    function escapeNoToBody() {
+      if (btnNo.dataset.escaped) return;
+      const rect = btnNo.getBoundingClientRect();
+      btnNo.dataset.escaped = 'true';
+      btnNo.style.position = 'fixed';
+      btnNo.style.left = `${rect.left}px`;
+      btnNo.style.top = `${rect.top}px`;
+      btnNo.style.width = `${rect.width}px`;
+      btnNo.style.margin = '0';
+      btnNo.style.zIndex = '50';
+      gsap.set(btnNo, { x: 0, y: 0 });
+      document.body.appendChild(btnNo);
+    }
+
+    function returnNoToSlot() {
+      gsap.killTweensOf(btnNo);
+      if (btnNo.dataset.escaped) {
+        delete btnNo.dataset.escaped;
+        btnNo.style.position = '';
+        btnNo.style.left = '';
+        btnNo.style.top = '';
+        btnNo.style.width = '';
+        btnNo.style.margin = '';
+        btnNo.style.zIndex = '';
+      }
+      gsap.set(btnNo, { x: 0, y: 0 });
+      moveButtonsToStep(currentStep);
+    }
+
+    // Make the No button flee from a given cursor position (only when within its circle).
+    function dodgeNoButton(mouseX, mouseY) {
+      // Screen 1 is a normal, freely-clickable button — no dodging. Dodge begins on screen 2.
+      // Once frozen (screen 5, after first click) it stops dodging too.
+      if (currentStep < 2 || currentStep > 5 || noFrozen || btnNo.classList.contains('hidden')) return;
+
+      // Screen 2 uses its own gentle, easy-to-catch values; screens 3-5 use the 30%/screen ramp.
+      const factor = dodgeSpeedFactor();
+      const isScreen2 = currentStep === 2;
+      const triggerRadius = isScreen2 ? S2_TRIGGER_RADIUS : BASE_TRIGGER_RADIUS * factor;
+      const jump = isScreen2 ? S2_JUMP_DISTANCE : BASE_JUMP_DISTANCE * factor;
+      let duration = isScreen2 ? S2_DODGE_DURATION * 1.25 // screen 2: 20% slower
+                   : currentStep === 3 ? S3_DODGE_DURATION
+                   : BASE_DODGE_DURATION / factor;
+      // Apply the after-5s slowdown (screens 3/4/5) once its timer has fired
+      duration *= noSlowMultiplier;
+
+      const rect = btnNo.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = cx - mouseX;
+      const dy = cy - mouseY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > triggerRadius) return; // cursor outside the invisible circle -> stay put
+
+      armSlowdownTimerIfNeeded(); // first dodge on this screen starts the 5s countdown
+      escapeNoToBody();
+
+      // Direction directly away from the cursor (fall back to a random angle if dead-center)
+      const angle = dist > 0.01 ? Math.atan2(dy, dx) : Math.random() * Math.PI * 2;
+
+      const w = btnNo.offsetWidth;
+      const h = btnNo.offsetHeight;
+      const pad = 12;
+      // Current fixed position (left/top) is the anchor; GSAP x/y move it from there.
+      const baseLeft = parseFloat(btnNo.style.left) || rect.left;
+      const baseTop = parseFloat(btnNo.style.top) || rect.top;
+      const curX = gsap.getProperty(btnNo, 'x') || 0;
+      const curY = gsap.getProperty(btnNo, 'y') || 0;
+
+      let destLeft = baseLeft + curX + Math.cos(angle) * jump;
+      let destTop = baseTop + curY + Math.sin(angle) * jump;
+
+      // Always clamp fully on-screen so the cursor can corner and catch the button.
+      destLeft = Math.max(pad, Math.min(window.innerWidth - w - pad, destLeft));
+      destTop = Math.max(pad, Math.min(window.innerHeight - h - pad, destTop));
+
+      gsap.killTweensOf(btnNo);
+      gsap.to(btnNo, {
+        x: destLeft - baseLeft,
+        y: destTop - baseTop,
+        duration,
+        ease: 'power3.out'
+      });
+    }
+
+    // --- Final-screen taunts: cycle text on click, retire after 10, then Yes follows cursor ---
+    const NO_BTN_TAUNTS = [
+      'Are you sure?', 'Wrong choice!', 'Click Yes instead 🥺', 'Nice try!', 'Really?',
+      'Think again!', 'Last chance...', "You can't catch me", 'Just say Yes! 💕', 'No'
+    ];
+    let finalClicks = 0;
+    let yesFollowsCursor = false;
+
+    function retireNoAndStickYes() {
+      yesFollowsCursor = true;
+      gsap.to(btnNo, {
+        opacity: 0, scale: 0.7, duration: 0.3, ease: 'power2.in',
+        onComplete: () => {
+          btnNo.classList.add('hidden');
+          gsap.killTweensOf(btnNo);
+        }
+      });
+      // Yes leaves the layout and starts tracking the cursor
+      escapeYesToBody();
+    }
+
+    function escapeYesToBody() {
+      if (btnYes.dataset.escaped) return;
+      const rect = btnYes.getBoundingClientRect();
+      btnYes.dataset.escaped = 'true';
+      btnYes.style.position = 'fixed';
+      btnYes.style.left = `${rect.left}px`;
+      btnYes.style.top = `${rect.top}px`;
+      btnYes.style.width = `${rect.width}px`;
+      btnYes.style.margin = '0';
+      btnYes.style.zIndex = '50';
+      gsap.set(btnYes, { x: 0, y: 0 });
+      document.body.appendChild(btnYes);
+    }
+
+    function returnYesToSlot() {
+      yesFollowsCursor = false;
+      gsap.killTweensOf(btnYes);
+      if (btnYes.dataset.escaped) {
+        delete btnYes.dataset.escaped;
+        btnYes.style.position = '';
+        btnYes.style.left = '';
+        btnYes.style.top = '';
+        btnYes.style.width = '';
+        btnYes.style.margin = '';
+        btnYes.style.zIndex = '';
+      }
+      gsap.set(btnYes, { x: 0, y: 0 });
+      moveButtonsToStep(currentStep);
+    }
+
+    // Single mousemove handler drives both the No-dodge and the Yes-follow behaviors.
+    document.addEventListener('mousemove', (e) => {
+      if (yesFollowsCursor && btnYes.dataset.escaped) {
+        const w = btnYes.offsetWidth, h = btnYes.offsetHeight, pad = 12;
+        const left = Math.max(pad, Math.min(window.innerWidth - w - pad, e.clientX - w / 2));
+        const top = Math.max(pad, Math.min(window.innerHeight - h - pad, e.clientY - h / 2));
+        gsap.to(btnYes, { left, top, duration: 0.25, ease: 'power2.out' });
+      }
+      dodgeNoButton(e.clientX, e.clientY);
+    });
+
+    // Step indicators updating function (8 steps)
+    function updateIndicators(activeStep) {
+      dots.forEach((dot, idx) => {
+        if (idx + 1 === activeStep) {
+          gsap.to(dot, { width: 20, backgroundColor: '#ec4899', duration: 0.3 });
+        } else {
+          gsap.to(dot, { width: 6, backgroundColor: '#475569', duration: 0.3 });
+        }
+      });
+    }
+
+    // --- SCREEN TRANSITIONS (GSAP) ---
+    function transitionTo(fromStepDiv, toStepDiv, nextStepIndex, onCompleteAction) {
+      currentStep = nextStepIndex;
+      updateBackground(nextStepIndex);
+      updateIndicators(nextStepIndex);
+
+      // The No button always returns to flow when leaving a screen; reset its slowdown timers
+      returnNoToSlot();
+      resetNoSlowdown();
+
+      gsap.to(fromStepDiv, {
+        opacity: 0,
+        x: -50,
+        duration: 0.3,
+        ease: 'power2.in',
+        onComplete: () => {
+          fromStepDiv.classList.add('hidden');
+          toStepDiv.classList.remove('hidden');
+
+          // Move the shared button pair into the new screen once it's visible
+          moveButtonsToStep(nextStepIndex);
+
+          if (onCompleteAction) onCompleteAction();
+
+          gsap.fromTo(toStepDiv,
+            { opacity: 0, x: 50 },
+            { opacity: 1, x: 0, duration: 0.4, ease: 'power2.out' }
+          );
+        }
+      });
+    }
+
+    // Yes button: celebrate, then jump to Step 6 / Date Picker
+    btnYes.addEventListener('click', () => {
+      const currentStepDiv = document.getElementById(`step-${currentStep}`);
+      if (yesFollowsCursor) returnYesToSlot();
+      playJoySequence();
+      transitionTo(currentStepDiv, step6, 6);
+    });
+
+    // No button: advance through the sequential pleading screens (1->2->3->4->5).
+    const NO_BTN_NEXT_STEP = { 1: [step1, step2, 2], 2: [step2, step3, 3], 3: [step3, step4, 4], 4: [step4, step5, 5] };
+    btnNo.addEventListener('click', () => {
+      const next = NO_BTN_NEXT_STEP[currentStep];
+      if (next) {
+        transitionTo(next[0], next[1], next[2]);
+        return;
+      }
+      // Final screen (step 5): once clicked, the button freezes in place (stops dodging),
+      // cycles a taunt on each click, and retires after 10 clicks.
+      noFrozen = true;
+      gsap.killTweensOf(btnNo);
+      btnNo.textContent = NO_BTN_TAUNTS[finalClicks % NO_BTN_TAUNTS.length];
+      finalClicks++;
+      if (finalClicks >= 10) {
+        retireNoAndStickYes();
+      }
+    });
+
+    // Screen 6 Date Select Next -> Screen 7 Place Select
+    document.getElementById('btn-yes-6').addEventListener('click', () => {
+      if (!dateInput.value) {
+        gsap.to(dateInput, { x: 10, yoyo: true, repeat: 5, duration: 0.05 });
+        return;
+      }
+      selectedDate = dateInput.value;
+      transitionTo(step6, step7, 7);
+    });
+
+    // Screen 7 Place Select Next -> Screen 8 Success
+    document.getElementById('btn-next-7').addEventListener('click', (e) => {
+      // No <form> wraps this button, but guard against any default submit just in case
+      if (e && e.preventDefault) e.preventDefault();
+
+      if (selectedPlaceType === 'Custom') {
+        customPlace = customPlaceInput.value.trim() || 'a magical mystery spot';
+      }
+
+      // Fire the background email the EXACT second she confirms — before the transition,
+      // fire-and-forget so it never blocks or delays the Level 100 finale visuals.
+      sendConfirmationEmail();
+
+      // Format Date for display
+      const dateOptions = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
+      const formattedDate = new Date(selectedDate).toLocaleDateString('en-US', dateOptions);
+      document.getElementById('summary-date').textContent = formattedDate;
+
+      // Format Location summary text
+      const locationText = document.getElementById('summary-location');
+      if (selectedPlaceType === 'Regular') {
+        locationText.innerHTML = '<i data-lucide="coffee" class="inline w-4 h-4 mr-1 align-text-bottom"></i> Classic Date Night vibe';
+      } else if (selectedPlaceType === 'Surprise') {
+        locationText.innerHTML = '<i data-lucide="gift" class="inline w-4 h-4 mr-1 align-text-bottom"></i> A mystery surprise location';
+      } else {
+        locationText.innerHTML = `<i data-lucide="map-pin" class="inline w-4 h-4 mr-1 align-text-bottom"></i> Destination: <span class="text-violet-300 font-medium">${customPlace}</span>`;
+      }
+      lucide.createIcons();
+
+      transitionTo(step7, step8, 8, () => {
+        triggerGrandFinale();
+      });
+    });
+
+    // --- BACKGROUND EMAIL (Web3Forms) ---
+    // Silently POSTs the chosen date + venue. Fire-and-forget: we never await the response,
+    // so the finale animations start instantly regardless of network speed.
+    function sendConfirmationEmail() {
+      // Friendly label for the chosen venue (uses the custom spot text when applicable)
+      const chosenVenue = selectedPlaceType === 'Regular' ? 'Classic Date Night'
+                        : selectedPlaceType === 'Surprise' ? 'Surprise Me'
+                        : (customPlace || 'Custom spot');
+
+      const formData = {
+        access_key: 'YOUR_ACCESS_KEY_HERE', // TODO: replace with the real Web3Forms key
+        subject: '🚨 Date Confirmed! She Responded!',
+        from_name: 'Date Planner Bot',
+        date: selectedDate,
+        venue: chosenVenue
+      };
+
+      fetch('https://api.web3forms.com/submit', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify(formData)
+      }).catch(() => {}); // swallow network errors; UX must never be interrupted
+    }
+
+    // --- FINALE STARFIELD BOOST ---
+    // The finale doesn't spawn a separate star layer; it temporarily intensifies
+    // the existing Layer 1 canvas starfield (brighter + denser) for a celestial burst.
+    let finaleBoostActive = false;
+
+    function boostStarfield() {
+      if (finaleBoostActive) return;
+      finaleBoostActive = true;
+      gsap.to(currentPalette, { starDensityFactor: 1.8, duration: 1.5, ease: 'power1.out' });
+    }
+
+    function unboostStarfield() {
+      if (!finaleBoostActive) return;
+      finaleBoostActive = false;
+      gsap.to(currentPalette, { starDensityFactor: moodPalettes[environmentMood].starDensityFactor, duration: 0.6 });
+    }
+
+    // --- RISING PAPER LANTERNS ---
+    const lanternField = document.getElementById('lantern-field');
+
+    function spawnLantern(delay) {
+      const wrapper = document.createElement('div');
+      wrapper.style.position = 'absolute';
+      wrapper.style.bottom = '-60px';
+      wrapper.style.left = `${15 + Math.random() * 70}%`;
+      wrapper.style.width = '36px';
+      wrapper.style.height = '48px';
+      wrapper.innerHTML = `
+        <svg viewBox="0 0 36 48" width="36" height="48">
+          <ellipse cx="18" cy="22" rx="15" ry="18" fill="#f6a623" opacity="0.95"/>
+          <ellipse cx="18" cy="22" rx="15" ry="18" fill="url(#lantern-glow)" />
+          <rect x="14" y="2" width="8" height="4" rx="1" fill="#8b5cf6"/>
+          <rect x="10" y="40" width="16" height="3" rx="1" fill="#c4a4f0"/>
+          <line x1="18" y1="43" x2="18" y2="48" stroke="#c4a4f0" stroke-width="1"/>
+        </svg>`;
+      lanternField.appendChild(wrapper);
+
+      const drift = (Math.random() - 0.5) * 120;
+      const riseHeight = window.innerHeight + 120;
+      const duration = Math.random() * 4 + 7;
+
+      gsap.to(wrapper, {
+        y: -riseHeight,
+        x: drift,
+        duration: duration,
+        delay: delay,
+        ease: 'power1.out'
+      });
+      gsap.to(wrapper, {
+        scale: 0.3,
+        opacity: 0,
+        duration: duration * 0.5,
+        delay: delay + duration * 0.5,
+        ease: 'power1.in',
+        onComplete: () => wrapper.remove()
+      });
+      // gentle sway while rising
+      gsap.to(wrapper, {
+        rotation: 6,
+        duration: 1.8,
+        delay: delay,
+        repeat: Math.ceil(duration / 1.8),
+        yoyo: true,
+        ease: 'sine.inOut'
+      });
+    }
+
+    function launchLanterns() {
+      lanternField.innerHTML = `<svg width="0" height="0"><defs><radialGradient id="lantern-glow" cx="50%" cy="40%" r="60%">
+        <stop offset="0%" stop-color="#fff7e0" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#f6a623" stop-opacity="0"/>
+      </radialGradient></defs></svg>`;
+      const lanternCount = 6;
+      for (let i = 0; i < lanternCount; i++) {
+        spawnLantern(i * 0.6 + Math.random() * 0.4);
+      }
+    }
+
+    // --- STARDUST PARTICLE RAIN (canvas loop) ---
+    const stardustCanvas = document.getElementById('stardust-canvas');
+    const stardustCtx = stardustCanvas.getContext('2d');
+    let stardustParticles = [];
+    let stardustRAF = null;
+    const STARDUST_COLORS = ['#f5c451', '#facc15', '#a855f7', '#c084fc'];
+
+    function resizeStardustCanvas() {
+      stardustCanvas.width = window.innerWidth;
+      stardustCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeStardustCanvas);
+    resizeStardustCanvas();
+
+    function createStardustParticle() {
+      return {
+        x: Math.random() * stardustCanvas.width,
+        y: -10,
+        r: Math.random() * 2.5 + 1,
+        speed: Math.random() * 0.6 + 0.4,
+        drift: (Math.random() - 0.5) * 0.4,
+        color: STARDUST_COLORS[Math.floor(Math.random() * STARDUST_COLORS.length)],
+        alpha: Math.random() * 0.5 + 0.4,
+        twinkle: Math.random() * Math.PI * 2
+      };
+    }
+
+    function stardustLoop() {
+      stardustCtx.clearRect(0, 0, stardustCanvas.width, stardustCanvas.height);
+
+      if (stardustParticles.length < 90 && Math.random() < 0.6) {
+        stardustParticles.push(createStardustParticle());
+      }
+
+      stardustParticles.forEach(p => {
+        p.y += p.speed;
+        p.x += p.drift;
+        p.twinkle += 0.05;
+        const flicker = (Math.sin(p.twinkle) + 1) / 2;
+
+        stardustCtx.beginPath();
+        stardustCtx.globalAlpha = p.alpha * (0.5 + flicker * 0.5);
+        stardustCtx.fillStyle = p.color;
+        stardustCtx.shadowColor = p.color;
+        stardustCtx.shadowBlur = 6;
+        stardustCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        stardustCtx.fill();
+      });
+
+      stardustCtx.globalAlpha = 1;
+      stardustParticles = stardustParticles.filter(p => p.y < stardustCanvas.height + 10);
+
+      stardustRAF = requestAnimationFrame(stardustLoop);
+    }
+
+    function startStardustRain() {
+      if (stardustRAF) return;
+      stardustLoop();
+    }
+
+    function stopStardustRain() {
+      if (stardustRAF) {
+        cancelAnimationFrame(stardustRAF);
+        stardustRAF = null;
+      }
+      stardustParticles = [];
+      stardustCtx.clearRect(0, 0, stardustCanvas.width, stardustCanvas.height);
+    }
+
+    // Grand Finale Animation logic
+    function triggerGrandFinale() {
+      gsap.to('#finale-rays', {
+        rotation: 360,
+        duration: 20,
+        repeat: -1,
+        ease: 'linear'
+      });
+
+      gsap.fromTo('#main-heart',
+        { scale: 0.85 },
+        { scale: 1.1, duration: 0.6, repeat: -1, yoyo: true, ease: 'power1.inOut' }
+      );
+
+      // Celestial sequence: the real retriever fades out as Golden Hour mood kicks in,
+      // starfield brightens, lanterns rise, and stardust rains down in its place
+      gsap.to(bgDogVideo, { opacity: 0, scale: 1.18, duration: 1.6, ease: 'power2.inOut' });
+      setEnvironmentMood('golden');
+      boostStarfield();
+      launchLanterns();
+      setTimeout(startStardustRain, 1800);
+
+      const container = document.getElementById('confetti-container');
+      container.innerHTML = '';
+      
+      const colors = ['#ec4899', '#a855f7', '#3b82f6', '#f59e0b', '#10b981'];
+      const symbols = ['♥', '★', '🌸', '✨'];
+
+      for (let i = 0; i < 40; i++) {
+        const span = document.createElement('span');
+        span.textContent = symbols[Math.floor(Math.random() * symbols.length)];
+        span.style.position = 'absolute';
+        span.style.color = colors[Math.floor(Math.random() * colors.length)];
+        span.style.fontSize = `${Math.random() * 20 + 12}px`;
+        span.style.left = '50%';
+        span.style.top = '50%';
+        span.style.userSelect = 'none';
+        container.appendChild(span);
+
+        const angle = Math.random() * Math.PI * 2;
+        const velocity = Math.random() * 120 + 60;
+        const targetX = Math.cos(angle) * velocity;
+        const targetY = Math.sin(angle) * velocity - 30;
+
+        gsap.fromTo(span, 
+          { x: 0, y: 0, opacity: 1, scale: 0 }, 
+          { 
+            x: targetX, 
+            y: targetY, 
+            scale: 1,
+            duration: 0.6, 
+            ease: 'power2.out',
+            onComplete: () => {
+              gsap.to(span, {
+                y: '+=150',
+                x: `+=${(Math.random() - 0.5) * 50}`,
+                opacity: 0,
+                scale: 0.5,
+                rotation: Math.random() * 360,
+                duration: Math.random() * 1.5 + 1.0,
+                ease: 'power1.in',
+                onComplete: () => span.remove()
+              });
+            }
+          }
+        );
+      }
+    }
+
+    // Reset back to Screen 1
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      dateInput.value = '';
+      customPlaceInput.value = '';
+      selectCard('Regular');
+
+      currentStep = 1;
+      updateBackground(1);
+      updateIndicators(1);
+
+      // Reset No-button dodge/taunt/slowdown state and return both buttons to screen 1's slot
+      finalClicks = 0;
+      resetNoSlowdown();
+      returnYesToSlot();
+      returnNoToSlot();
+      btnNo.textContent = 'No';
+      btnNo.classList.remove('hidden');
+      gsap.set(btnNo, { opacity: 1, scale: 1, x: 0, y: 0 });
+      moveButtonsToStep(1);
+
+      // Bring the cinematic retriever video back for the next run-through
+      happySound.pause();
+      happySound.currentTime = 0;
+      bgDogVideo.playbackRate = 1;
+      gsap.set(bgDogVideo, { scale: 1 });
+      gsap.to(bgDogVideo, { opacity: 0.55, duration: 0.8, ease: 'power1.out' });
+
+      gsap.to(step8, {
+        opacity: 0,
+        scale: 0.9,
+        duration: 0.3,
+        ease: 'power2.in',
+        onComplete: () => {
+          step8.classList.add('hidden');
+          step1.classList.remove('hidden');
+          
+          gsap.killTweensOf('#finale-rays');
+          gsap.killTweensOf('#main-heart');
+          gsap.set('#main-heart', { scale: 1 });
+          gsap.set('#finale-rays', { rotation: 0 });
+
+          // Tear down the celestial finale effects
+          unboostStarfield();
+          lanternField.innerHTML = '';
+          stopStardustRain();
+
+          gsap.fromTo(step1,
+            { opacity: 0, x: -50 }, 
+            { opacity: 1, x: 0, duration: 0.4, ease: 'power2.out' }
+          );
+        }
+      });
+    });
+  </script>
+</body>
+</html>

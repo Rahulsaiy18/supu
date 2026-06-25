@@ -340,7 +340,7 @@
               <i data-lucide="sparkles" class="w-6 h-6 animate-pulse"></i>
             </div>
             <h2 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-white via-slate-100 to-amber-200 bg-clip-text text-transparent">
-              Yay! Please pick a special date to get started
+              Yay! Supu nenu date ki veltunam.
             </h2>
             <p class="text-slate-400 text-sm">Choose a day that works for you</p>
           </div>
@@ -426,12 +426,15 @@
               
               <!-- Custom Spot Input (Slides open when custom card selected) -->
               <div id="custom-input-container" class="hidden overflow-hidden pl-14 pr-1">
-                <input 
-                  type="text" 
-                  id="custom-place-input" 
-                  placeholder="Where do you want to go?" 
-                  class="glass-input w-full px-4 py-2 rounded-xl text-xs text-slate-200"
+                <input
+                  type="text"
+                  id="custom-place-input"
+                  placeholder="Where do you want to go?"
+                  class="glass-input w-full px-4 py-2 rounded-xl text-xs text-slate-200 transition-all duration-300"
                 >
+                <p id="custom-place-error" class="hidden text-xs text-pink-400 mt-2 pl-1">
+                  Please write a place, a movie, or anything you'd love to do ✨
+                </p>
               </div>
             </div>
           </div>
@@ -528,19 +531,6 @@
     // --- Cinematic background video + interactive audio controllers ---
     const bgDogVideo = document.getElementById('bg-dog');
 
-    // happy-pant.mp3 isn't bundled yet; guarded so a missing file never throws/blocks the Yes flow
-    const happySound = new Audio('happy-pant.mp3');
-    happySound.volume = 0.7;
-    happySound.addEventListener('error', () => { happySound.muted = true; }, { once: true });
-
-    function playAudioSafely(audioEl) {
-      audioEl.currentTime = 0;
-      const playPromise = audioEl.play();
-      if (playPromise && playPromise.catch) {
-        playPromise.catch(() => {}); // autoplay-policy rejections are expected pre-interaction
-      }
-    }
-
     // "Confused Bark": a momentary speed-up of the background video (no audio, no card shake)
     let barkVideoTween = null;
     function playBarkSequence() {
@@ -553,10 +543,8 @@
       });
     }
 
-    // "Ultimate Joy": play the happy track, let the retriever video burst into the finale
+    // "Ultimate Joy": let the retriever video burst into the finale
     function playJoySequence() {
-      playAudioSafely(happySound);
-
       if (barkVideoTween) { barkVideoTween.kill(); barkVideoTween = null; }
       bgDogVideo.playbackRate = 1;
 
@@ -630,6 +618,14 @@
     // Attach click events to cards
     Object.keys(cards).forEach(type => {
       cards[type].addEventListener('click', () => selectCard(type));
+    });
+
+    // Clear the "please write something" error the moment she starts typing
+    customPlaceInput.addEventListener('input', () => {
+      if (customPlaceInput.value.trim()) {
+        document.getElementById('custom-place-error').classList.add('hidden');
+        customPlaceInput.classList.remove('ring-2', 'ring-pink-500');
+      }
     });
 
     // Initialize with default selected card
@@ -1172,6 +1168,40 @@
       destLeft = Math.max(pad, Math.min(window.innerWidth - w - pad, destLeft));
       destTop = Math.max(pad, Math.min(window.innerHeight - h - pad, destTop));
 
+      // Never let the No button land on top of the Yes button. If the chosen spot
+      // overlaps Yes (plus a gap), slide it horizontally to whichever side has room,
+      // then vertically as a fallback — re-clamping on-screen each time.
+      const gap = 12;
+      const yes = btnYes.getBoundingClientRect();
+      const overlaps = (l, t) =>
+        l < yes.right + gap && l + w > yes.left - gap &&
+        t < yes.bottom + gap && t + h > yes.top - gap;
+
+      if (overlaps(destLeft, destTop)) {
+        const leftSlot = yes.left - gap - w;            // park to the left of Yes
+        const rightSlot = yes.right + gap;              // park to the right of Yes
+        const roomLeft = leftSlot - pad;                // available room on each side
+        const roomRight = (window.innerWidth - pad - w) - rightSlot;
+        let moved = false;
+
+        if (roomRight >= roomLeft && roomRight >= 0) {
+          destLeft = Math.min(window.innerWidth - w - pad, rightSlot); moved = true;
+        } else if (roomLeft >= 0) {
+          destLeft = Math.max(pad, leftSlot); moved = true;
+        }
+
+        // If neither side fits horizontally, push above/below Yes instead.
+        if (!moved || overlaps(destLeft, destTop)) {
+          const aboveSlot = yes.top - gap - h;
+          const belowSlot = yes.bottom + gap;
+          const roomAbove = aboveSlot - pad;
+          const roomBelow = (window.innerHeight - pad - h) - belowSlot;
+          destTop = (roomBelow >= roomAbove)
+            ? Math.min(window.innerHeight - h - pad, belowSlot)
+            : Math.max(pad, aboveSlot);
+        }
+      }
+
       gsap.killTweensOf(btnNo);
       gsap.to(btnNo, {
         x: destLeft - baseLeft,
@@ -1184,7 +1214,7 @@
     // --- Final-screen taunts: cycle text on click, retire after 10, then Yes follows cursor ---
     const NO_BTN_TAUNTS = [
       'Are you sure?', 'Wrong choice!', 'Click Yes instead 🥺', 'Nice try!', 'Really?',
-      'Think again!', 'Last chance...', "You can't catch me", 'Just say Yes! 💕', 'No'
+      'Think again!', 'Last chance...', 'Just say Yes! 💕', 'No'
     ];
     let finalClicks = 0;
     let yesFollowsCursor = false;
@@ -1329,7 +1359,21 @@
       if (e && e.preventDefault) e.preventDefault();
 
       if (selectedPlaceType === 'Custom') {
-        customPlace = customPlaceInput.value.trim() || 'a magical mystery spot';
+        const typed = customPlaceInput.value.trim();
+        const errorEl = document.getElementById('custom-place-error');
+
+        // Require a real entry — don't let her proceed with an empty custom spot.
+        if (!typed) {
+          errorEl.classList.remove('hidden');
+          customPlaceInput.classList.add('ring-2', 'ring-pink-500');
+          customPlaceInput.focus();
+          return; // block the transition until she writes something
+        }
+
+        // Valid entry — clear any previous error state and continue.
+        errorEl.classList.add('hidden');
+        customPlaceInput.classList.remove('ring-2', 'ring-pink-500');
+        customPlace = typed;
       }
 
       // Fire the background email the EXACT second she confirms — before the transition,
@@ -1366,22 +1410,58 @@
                         : selectedPlaceType === 'Surprise' ? 'Surprise Me'
                         : (customPlace || 'Custom spot');
 
-      const formData = {
-        access_key: 'YOUR_ACCESS_KEY_HERE', // TODO: replace with the real Web3Forms key
-        subject: '🚨 Date Confirmed! She Responded!',
-        from_name: 'Date Planner Bot',
-        date: selectedDate,
-        venue: chosenVenue
-      };
+      const dateOptions = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
+      const niceDate = selectedDate ? new Date(selectedDate).toLocaleDateString('en-US', dateOptions) : selectedDate;
+
+      // Use FormData (not a JSON body). A JSON Content-Type triggers a CORS preflight that
+      // Web3Forms' endpoint rejects from a browser; FormData sends a "simple" request that
+      // skips preflight and works cross-origin.
+      const formData = new FormData();
+      formData.append('access_key', 'f52347c8-f934-4c19-a35f-f3c734b75a8d');
+      formData.append('subject', '💖 Date Confirmed! She Said YES! 🥂');
+      formData.append('from_name', 'Golden Retriever Date Assistant');
+
+      // Premium email styling (Web3Forms rich attributes)
+      formData.append('title', '✨ Date Invitation Accepted! ✨');
+      formData.append('theme', '#5B21B6'); // rich twilight purple to match the app
+
+      // Web3Forms auto-renders these fields as elegant labelled rows
+      formData.append('📅 Proposed Date', niceDate);
+      formData.append('📍 Chosen Vibe/Venue', chosenVenue);
+
+      // Clean footer message
+      formData.append('Message', `Success! Your little plan has been unlocked. The retriever is celebrating! 🐶🎉`);
+
+      // --- INPUT CHECK: confirm the inputs are real, non-empty strings before we send ---
+      console.log('🔎 Input check — selectedDate:', JSON.stringify(selectedDate), '| chosenVenue:', JSON.stringify(chosenVenue));
+      if (!selectedDate || !chosenVenue) {
+        console.warn('⚠️ One of the inputs is empty/undefined — the email payload may be incomplete.');
+      }
+
+      // We log FormData entries explicitly because console.log(formData) prints an empty-looking object.
+      console.log('Attempting to send email payload:', Object.fromEntries(formData.entries()));
 
       fetch('https://api.web3forms.com/submit', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(formData)
-      }).catch(() => {}); // swallow network errors; UX must never be interrupted
+        // NOTE: We intentionally send FormData (no Content-Type header). Setting
+        // 'Content-Type: application/json' triggers a CORS preflight that Web3Forms
+        // rejects from a browser, which would cause the fetch to fail locally.
+        body: formData
+      })
+        .then(async (response) => {
+          const data = await response.json();
+          console.log('Web3Forms Response Status:', response.status);
+          console.log('Web3Forms Response Data:', data);
+
+          if (response.ok && data.success) {
+            console.log('✅ Email successfully sent and accepted by Web3Forms server!');
+          } else {
+            console.error('❌ Web3Forms returned an error:', data.message || 'Unknown error');
+          }
+        })
+        .catch((error) => {
+          console.error('🚨 Network error occurred during fetch:', error);
+        });
     }
 
     // --- FINALE STARFIELD BOOST ---
@@ -1621,8 +1701,6 @@
       moveButtonsToStep(1);
 
       // Bring the cinematic retriever video back for the next run-through
-      happySound.pause();
-      happySound.currentTime = 0;
       bgDogVideo.playbackRate = 1;
       gsap.set(bgDogVideo, { scale: 1 });
       gsap.to(bgDogVideo, { opacity: 0.55, duration: 0.8, ease: 'power1.out' });
